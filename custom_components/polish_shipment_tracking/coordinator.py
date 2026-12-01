@@ -35,7 +35,7 @@ from .const import (
 from .helpers import get_parcel_detail_id, get_parcel_id, get_parcel_tracking_numbers
 from .helpers import get_allegro_renamed_parcels, number_allegro_split_parcels
 from .helpers import is_archived, is_delivered
-from .ignored import normalize_tracking_number
+from .ignored import is_valid_key, normalize_tracking_number
 from .api_inpost import InPostAuthError
 from .api_helpers import normalize_phone
 
@@ -233,7 +233,13 @@ class ShipmentCoordinator(DataUpdateCoordinator):
             parcels = await self._fetch_parcels_with_retry()
             self._persist_rotated_auth_if_changed()
             self._remember_carrier_numbers(parcels)
-            self._reconcile_ignore_list(parcels)
+            # Allegro: the packages before the carrier dedup, so an ignored
+            # package the dedup hides is not forgotten as "gone".
+            self._reconcile_ignore_list(
+                self._allegro_raw_packages
+                if self.courier == "allegro" and self._allegro_raw_packages is not None
+                else parcels
+            )
             filtered = self._filter_active_parcels(parcels)
             if self.courier == "allegro":
                 self.renamed_parcels = get_allegro_renamed_parcels(self.data or [], filtered)
@@ -489,6 +495,9 @@ class ShipmentCoordinator(DataUpdateCoordinator):
                 # Packages of an order sent in several parcels that myorders
                 # did not number (e.g. Allegro Business).
                 number_allegro_split_parcels(packages)
+            # An order ignored while pending: its packages that got a waybill
+            # since the last fetch are ignored under it.
+            self._carry_order_ignore_to_waybills(self._allegro_raw_packages, packages)
             # Cache pre-dedup packages for reactive re-dedup (see rededup_from_cache).
             self._allegro_raw_packages = list(packages)
             # An Allegro purchase is often shipped by a real carrier (InPost,
@@ -975,16 +984,55 @@ class ShipmentCoordinator(DataUpdateCoordinator):
         copy stays hidden when a carrier lists it under another number.
 
         An Allegro package not yet handed to a carrier is shown (and ignored)
-        under its order id. Once it gets a waybill it must stay ignored, so an
-        Allegro package also answers to its order id: ignoring an order before
-        it ships hides every package of it.
+        under its order id. The order id is not a key of the packages the
+        order already shipped: they are other parcels, and ignoring one must
+        not hide its siblings. The ignore moves to the waybill instead (see
+        _carry_order_ignore_to_waybills).
         """
         keys = {normalize_tracking_number(get_parcel_id(parcel, self.courier))}
         keys |= get_parcel_tracking_numbers(parcel, self.courier)
-        if self.courier == "allegro" and parcel.get("order_id"):
-            keys.add(normalize_tracking_number(parcel["order_id"]))
         keys.discard("")
         return keys
+
+    def _carry_order_ignore_to_waybills(self, previous: list | None, packages: list) -> None:
+        """Keep an ignored pending Allegro order hidden once it ships.
+
+        A package ignored under its order id gets a waybill when the seller
+        hands it to a carrier, and then answers to the waybill only. Every
+        package of an ignored order that appears with a waybill it did not
+        have in the previous fetch is ignored under that waybill, which hides
+        its copy in the carrier account as well. Packages shipped before the
+        order was ignored are not touched. Nothing is done on the first fetch
+        after a start, when there is no previous list to compare with.
+        """
+        ignored = self.hass.data.get(DOMAIN, {}).get(DATA_IGNORED)
+        if ignored is None or previous is None:
+            return
+        known = {
+            normalize_tracking_number(package.get("waybill"))
+            for package in previous
+            if isinstance(package, dict)
+        }
+        added = False
+        for package in packages:
+            if not isinstance(package, dict):
+                continue
+            waybill = normalize_tracking_number(package.get("waybill"))
+            order_id = package.get("order_id")
+            if (
+                not order_id
+                or not is_valid_key(waybill)
+                or waybill in known
+                or not ignored.is_ignored(order_id)
+            ):
+                continue
+            added = ignored.async_ignore(waybill, "allegro", [self.entry.entry_id]) or added
+        if not added:
+            return
+        # The carrier accounts may already show the parcel.
+        for other in list(self.hass.data.get(DOMAIN, {}).values()):
+            if isinstance(other, ShipmentCoordinator) and other is not self:
+                other.async_apply_ignore_list()
 
     def _reconcile_ignore_list(self, parcels) -> None:
         """Tell the ignore list which active shipments this account returned."""
@@ -994,8 +1042,6 @@ class ShipmentCoordinator(DataUpdateCoordinator):
         returned: set[str] = set()
         for parcel in parcels:
             if isinstance(parcel, dict) and not is_delivered(parcel, self.courier):
-                # The Allegro order id too, so an order ignored before it
-                # shipped is not forgotten while its packages are under way.
                 returned |= self._ignore_keys(parcel)
         ignored.async_reconcile(self.entry.entry_id, returned)
 
