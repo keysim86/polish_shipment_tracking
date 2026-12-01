@@ -49,7 +49,8 @@ Every carrier supports multiple accounts – add the integration again and pick 
 
 Notes:
 
-- **Allegro** returns active packages only. A package already tracked through the real carrier's account (e.g. InPost or DHL) is not duplicated. When the cookie expires, the entry has to be added again.
+- **Allegro** returns active packages only. A package already tracked through the real carrier's account (e.g. InPost or DHL) is not duplicated, also when the carrier knows it under another number (GLS, Pocztex, DPD's "AD…" number) or has already delivered it while Allegro has not caught up. The carrier's sensor for such a parcel gets the `allegro_title`, `allegro_seller`, `allegro_order_id`, `allegro_order_url` and `allegro_image_url` attributes, and the card shows what was bought in the details. When the cookie expires, the entry has to be added again.
+- **Allegro orders sent in several parcels:** each parcel is its own sensor with its own number, status and pickup code. The `parcel_index` and `parcel_count` attributes say which parcel it is, and the card adds `(1/2)`, `(2/2)`… A package shown under its order id that later gets its waybill is not reported as a new shipment.
 - **UPS** has no login inside the integration – the session is taken over from the browser and kept alive by periodic polling.
 
 > [!WARNING]
@@ -160,6 +161,7 @@ For `polish_shipment_tracking_shipment_status_changed`, additional fields are pr
 - `old_status_key`
 - `new_status_raw`
 - `new_status_key`
+- `previous_shipment_id` – only when an Allegro package changed its number at the same time (from the order id to the waybill)
 
 ## Status normalization
 

@@ -49,7 +49,8 @@ Każdy przewoźnik obsługuje wiele kont – dodaj integrację ponownie i wybier
 
 Uwagi:
 
-- **Allegro** zwraca tylko aktywne przesyłki. Przesyłka śledzona już przez konto właściwego przewoźnika (np. InPost lub DHL) nie jest dublowana. Po wygaśnięciu ciasteczka wpis trzeba dodać ponownie.
+- **Allegro** zwraca tylko aktywne przesyłki. Przesyłka śledzona już przez konto właściwego przewoźnika (np. InPost lub DHL) nie jest dublowana – także gdy przewoźnik zna ją pod innym numerem (GLS, Pocztex, numer „AD…” w DPD) albo już ją doręczył, a Allegro jeszcze nie. Sensor takiej przesyłki u przewoźnika dostaje atrybuty `allegro_title`, `allegro_seller`, `allegro_order_id`, `allegro_order_url` i `allegro_image_url`, a karta pokazuje w szczegółach, co kupiono. Po wygaśnięciu ciasteczka wpis trzeba dodać ponownie.
+- **Allegro – zamówienie w kilku paczkach:** każda paczka jest osobnym sensorem z własnym numerem, statusem i kodem odbioru. Atrybuty `parcel_index` i `parcel_count` mówią, która to paczka, a karta dopisuje `(1/2)`, `(2/2)`… Paczka pokazywana pod numerem zamówienia, która dostanie numer przesyłki, nie jest zgłaszana jako nowa.
 - **UPS** nie ma logowania w integracji – sesja jest przejmowana z przeglądarki i podtrzymywana przez cykliczne odpytywanie.
 
 > [!WARNING]
@@ -163,6 +164,7 @@ Dla `polish_shipment_tracking_shipment_status_changed` dodatkowo występują pol
 - `old_status_key`
 - `new_status_raw`
 - `new_status_key`
+- `previous_shipment_id` – tylko gdy paczka Allegro zmieniła przy tym numer (z numeru zamówienia na numer przesyłki)
 
 ## Statusy (normalizacja)
 
