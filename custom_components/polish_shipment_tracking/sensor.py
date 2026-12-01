@@ -17,6 +17,7 @@ from .const import DOMAIN, INTEGRATION_VERSION, CONF_PHONE, CONF_EMAIL, CONF_ALL
 from .coordinator import ShipmentCoordinator
 from .helpers import (
     get_delivery_type,
+    get_counted_parcels,
     get_parcel_id,
     get_raw_status,
     is_delivered,
@@ -26,6 +27,14 @@ from .helpers import (
 _LOGGER = logging.getLogger(__name__)
 
 ACTIVE_SHIPMENTS_UNIQUE_ID = f"{DOMAIN}_active_shipments"
+
+
+def _counted_parcels(coordinator: ShipmentCoordinator) -> list[dict]:
+    """Parcels of this account that have a shipment sensor."""
+    return get_counted_parcels(
+        coordinator.data or [], coordinator.courier, coordinator.known_parcels
+    )
+
 
 @callback
 def _ensure_pending_events_listener(hass: HomeAssistant) -> None:
@@ -61,16 +70,6 @@ async def async_setup_entry(
 ) -> None:
     """Set up the sensor platform."""
     coordinator: ShipmentCoordinator = hass.data[DOMAIN][entry.entry_id]
-
-    # Handle global active shipments sensor
-    if "_active_shipments_sensor" not in hass.data[DOMAIN]:
-        global_sensor = ActiveShipmentsSensor(hass)
-        hass.data[DOMAIN]["_active_shipments_sensor"] = global_sensor
-        async_add_entities([global_sensor])
-    
-    global_sensor = hass.data[DOMAIN]["_active_shipments_sensor"]
-    global_sensor.attach_coordinator(coordinator)
-    entry.async_on_unload(lambda: global_sensor.detach_coordinator(coordinator))
 
     @callback
     def _build_new_shipment_event_data(sensor: "ShipmentSensor") -> dict[str, Any]:
@@ -153,6 +152,19 @@ async def async_setup_entry(
 
     entry.async_on_unload(coordinator.async_add_listener(async_update_parcels))
     async_update_parcels()
+
+    # The counter counts the parcels this account shows, so add and attach it
+    # only after the parcel sync above: entities write their state as soon as
+    # they are added, and coordinator listeners run in registration order.
+    # It aggregates all configured couriers and accounts.
+    if "_active_shipments_sensor" not in hass.data[DOMAIN]:
+        global_sensor = ActiveShipmentsSensor(hass)
+        hass.data[DOMAIN]["_active_shipments_sensor"] = global_sensor
+        async_add_entities([global_sensor])
+
+    global_sensor = hass.data[DOMAIN]["_active_shipments_sensor"]
+    global_sensor.attach_coordinator(coordinator)
+    entry.async_on_unload(lambda: global_sensor.detach_coordinator(coordinator))
 
 def _async_remove_old_entities(
     hass: HomeAssistant,
@@ -567,13 +579,7 @@ class ActiveShipmentsSensor(SensorEntity):
     @property
     def native_value(self) -> int:
         """Return the total count of active shipments."""
-        total = 0
-        for coordinator in self._coordinators:
-            data = coordinator.data or []
-            for parcel in data:
-                if not is_delivered(parcel, coordinator.courier):
-                    total += 1
-        return total
+        return sum(len(_counted_parcels(coordinator)) for coordinator in self._coordinators)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:

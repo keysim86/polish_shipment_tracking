@@ -533,6 +533,22 @@ def is_delivered(data: dict, courier: str) -> bool:
     status_key = normalize_status(get_raw_status(data, courier), courier)
     return status_key in {"delivered", "returned", "cancelled"}
 
+def get_counted_parcels(parcels: list[dict], courier: str, shown_ids: set[str]) -> list[dict]:
+    """Parcels the account shows as its own shipment sensors.
+
+    A parcel shared with another account (e.g. InPost "sharedTo") is in both
+    accounts' feeds but gets one sensor only, so counting the raw feeds would
+    count it twice.
+    """
+    return [
+        parcel
+        for parcel in parcels
+        if isinstance(parcel, dict)
+        and get_parcel_id(parcel, courier) in shown_ids
+        and not is_delivered(parcel, courier)
+    ]
+
+
 def is_archived(data: dict, courier: str) -> bool:
     """Check if the courier has archived the parcel (finished, no longer incoming).
 
