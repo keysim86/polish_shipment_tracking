@@ -273,8 +273,17 @@ class ShipmentSensor(CoordinatorEntity[ShipmentCoordinator], SensorEntity):
             # Unfiltered courier sub-payloads (scan history, package lists).
             "history",
             "packages",
-            # Allegro order a carrier parcel belongs to (what was bought,
-            # from whom, and links to the order and the product image).
+            # What was bought, from whom and where it is collected: the
+            # Allegro sensor's own attributes, and the same details on the
+            # carrier parcel of an Allegro order (allegro_*), with links to
+            # the order and the product image.
+            "title",
+            "image_url",
+            "order_id",
+            "tracking_url",
+            "sender",
+            "pickup_point_name",
+            "location",
             "allegro_order_id",
             "allegro_title",
             "allegro_seller",
