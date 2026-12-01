@@ -925,24 +925,44 @@ class ShipmentCoordinator(DataUpdateCoordinator):
         for parcel in parcels:
             if not isinstance(parcel, dict) or is_delivered(parcel, self.courier):
                 continue
-            if ignored is not None and ignored.is_ignored(get_parcel_id(parcel, self.courier)):
+            if ignored is not None and any(
+                ignored.is_ignored(key) for key in self._ignore_keys(parcel)
+            ):
                 continue
             kept.append(parcel)
         return kept
+
+    def _ignore_keys(self, parcel: dict) -> set[str]:
+        """Normalized numbers under which the user may have ignored a parcel.
+
+        Besides its id, every other number of the parcel (see
+        get_parcel_tracking_numbers), so a parcel ignored from its Allegro
+        copy stays hidden when a carrier lists it under another number.
+
+        An Allegro package not yet handed to a carrier is shown (and ignored)
+        under its order id. Once it gets a waybill it must stay ignored, so an
+        Allegro package also answers to its order id: ignoring an order before
+        it ships hides every package of it.
+        """
+        keys = {normalize_tracking_number(get_parcel_id(parcel, self.courier))}
+        keys |= get_parcel_tracking_numbers(parcel, self.courier)
+        if self.courier == "allegro" and parcel.get("order_id"):
+            keys.add(normalize_tracking_number(parcel["order_id"]))
+        keys.discard("")
+        return keys
 
     def _reconcile_ignore_list(self, parcels) -> None:
         """Tell the ignore list which active shipments this account returned."""
         ignored = self.hass.data.get(DOMAIN, {}).get(DATA_IGNORED)
         if ignored is None or not isinstance(parcels, list):
             return
-        ignored.async_reconcile(
-            self.entry.entry_id,
-            {
-                normalize_tracking_number(get_parcel_id(parcel, self.courier))
-                for parcel in parcels
-                if isinstance(parcel, dict) and not is_delivered(parcel, self.courier)
-            },
-        )
+        returned: set[str] = set()
+        for parcel in parcels:
+            if isinstance(parcel, dict) and not is_delivered(parcel, self.courier):
+                # The Allegro order id too, so an order ignored before it
+                # shipped is not forgotten while its packages are under way.
+                returned |= self._ignore_keys(parcel)
+        ignored.async_reconcile(self.entry.entry_id, returned)
 
     @callback
     def async_apply_ignore_list(self) -> None:
