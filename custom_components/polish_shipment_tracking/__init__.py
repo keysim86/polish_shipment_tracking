@@ -233,7 +233,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry):
         coordinator = hass.data[DOMAIN].pop(entry.entry_id, None)
         if coordinator is not None:
             await coordinator.async_close()
-            if coordinator.courier != "allegro":
+            if coordinator.courier == "allegro":
+                # Carrier parcels show the Allegro order of this account: drop
+                # those details now instead of at their next refresh.
+                async_dispatcher_send(hass, SIGNAL_ALLEGRO_UPDATED)
+            else:
                 # A disabled account no longer hides Allegro copies of its
                 # parcels (a reload keeps its numbers, see
                 # ShipmentCoordinator._carrier_tracking_numbers).
