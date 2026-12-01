@@ -29,7 +29,9 @@ const CARD_TRANSLATIONS = {
     "editor.show_dialog_timeline": "Show timeline in details",
     "editor.show_dialog_manage_button": "Show manage button in details",
     "editor.show_dialog_entity_button": "Show entity button in details",
+    "editor.show_dialog_allegro_order": "Show the Allegro order (what was bought) in details",
     "dialog.sender": "Sender",
+    "dialog.allegro_order": "Allegro order",
     "dialog.account_contact": "Shipment For",
     "dialog.recipient": "Recipient",
     "dialog.pickup_code": "Pickup Code",
@@ -97,7 +99,9 @@ const CARD_TRANSLATIONS = {
     "editor.show_dialog_timeline": "Pokaż historię przesyłki w szczegółach",
     "editor.show_dialog_manage_button": "Pokaż przycisk zarządzania w szczegółach",
     "editor.show_dialog_entity_button": "Pokaż przycisk encji w szczegółach",
+    "editor.show_dialog_allegro_order": "Pokaż zamówienie Allegro (co kupiono) w szczegółach",
     "dialog.sender": "Nadawca",
+    "dialog.allegro_order": "Zamówienie Allegro",
     "dialog.account_contact": "Przesyłka na",
     "dialog.recipient": "Odbiorca",
     "dialog.pickup_code": "Kod odbioru",
@@ -635,6 +639,22 @@ class ShipmentTrackingCard extends HTMLElement {
     if (closeBtn) closeBtn.innerText = this._localize("dialog.close");
   }
 
+  // What was bought: the product of an Allegro package, or of the Allegro
+  // order a carrier parcel belongs to (allegro_* attributes). Empty string
+  // when there is nothing to show. Values are escaped; the order link must be
+  // an absolute https URL.
+  _allegroOrderRow(attrs) {
+    const isAllegro = String(attrs.courier || '').toLowerCase() === 'allegro';
+    const title = attrs.allegro_title || (isAllegro ? attrs.title : null);
+    if (!title) return '';
+    const rawUrl = attrs.allegro_order_url || (isAllegro ? attrs.tracking_url : null);
+    const orderUrl = /^https:\/\//i.test(String(rawUrl || '')) ? safeUrl(rawUrl) : null;
+    const titleHtml = orderUrl
+      ? `<a href="${escapeHtml(orderUrl)}" target="_blank" rel="noopener noreferrer" class="modal-nav-link">${escapeHtml(title)}</a>`
+      : escapeHtml(title);
+    return `<div class="modal-info-block-row"><strong>${this._localize("dialog.allegro_order")}:</strong> <span class="val">${titleHtml}</span></div>`;
+  }
+
   _isEnabled(optionName) {
     const value = this.config?.[optionName];
     return OPT_IN_OPTIONS.has(optionName) ? value === true : value !== false;
@@ -1028,6 +1048,9 @@ class ShipmentTrackingCard extends HTMLElement {
     }
     if (this._isEnabled("show_dialog_sender") && (attrs.sender || attrs.sender_name)) {
       infoHtml += `<div class="modal-info-block-row"><strong>${this._localize("dialog.sender")}:</strong> <span class="val">${escapeHtml(attrs.sender || attrs.sender_name)}</span></div>`;
+    }
+    if (this._isEnabled("show_dialog_allegro_order")) {
+      infoHtml += this._allegroOrderRow(attrs);
     }
     if (this._isEnabled("show_dialog_account_contact") && attrs.account_contact) {
       infoHtml += `<div class="modal-info-block-row"><strong>${this._localize("dialog.account_contact")}:</strong> <span class="val">${escapeHtml(attrs.account_contact)}</span></div>`;
@@ -1661,6 +1684,11 @@ class ShipmentTrackingCardEditor extends HTMLElement {
         selector: { boolean: {} }
       },
       {
+        name: "show_dialog_allegro_order",
+        label: this._localize("editor.show_dialog_allegro_order"),
+        selector: { boolean: {} }
+      },
+      {
         name: "show_list_delivery_type",
         label: this._localize("editor.show_list_delivery_type"),
         selector: { boolean: {} }
@@ -1689,6 +1717,7 @@ class ShipmentTrackingCardEditor extends HTMLElement {
       "show_dialog_timeline",
       "show_dialog_manage_button",
       "show_dialog_entity_button",
+      "show_dialog_allegro_order",
       "show_list_delivery_type",
       "show_dialog_delivery_type"
     ];

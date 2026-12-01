@@ -14,6 +14,9 @@ DATA_FOLLOWED = "_followed"
 # hass.data[DOMAIN] key of the set of tracking numbers the carrier accounts
 # have returned since startup (see ShipmentCoordinator._carrier_tracking_numbers).
 DATA_CARRIER_NUMBERS = "_carrier_tracking_numbers"
+# Dispatcher signal sent when an Allegro account updates, so carrier parcels
+# refresh the Allegro order details they show.
+SIGNAL_ALLEGRO_UPDATED = f"{DOMAIN}_allegro_updated"
 SERVICE_TRACK_SHIPMENT = "track_shipment"
 ATTR_TRACKING_NUMBER = "tracking_number"
 

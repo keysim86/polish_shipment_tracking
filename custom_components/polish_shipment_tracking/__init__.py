@@ -7,6 +7,7 @@ from homeassistant.core import HomeAssistant, CoreState, EVENT_HOMEASSISTANT_STA
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.components import websocket_api
 import voluptuous as vol
 
@@ -21,6 +22,7 @@ from .const import (
     SERVICE_IGNORE_SHIPMENT,
     SERVICE_TRACK_SHIPMENT,
     SERVICE_UNIGNORE_SHIPMENT,
+    SIGNAL_ALLEGRO_UPDATED,
 )
 from .frontend import JSModuleRegistration
 from .coordinator import ShipmentCoordinator
@@ -200,6 +202,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
         # The first refresh ran before this listener existed: an Allegro
         # account that loaded earlier may show this carrier's parcels.
         _rededup_allegro()
+    else:
+        @callback
+        def _announce_allegro_update() -> None:
+            async_dispatcher_send(hass, SIGNAL_ALLEGRO_UPDATED)
+
+        entry.async_on_unload(coordinator.async_add_listener(_announce_allegro_update))
+        # Carrier parcels that loaded earlier pick up the first fetch too.
+        _announce_allegro_update()
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     

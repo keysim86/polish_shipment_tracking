@@ -526,6 +526,15 @@ class ShipmentCoordinator(DataUpdateCoordinator):
         if filtered != (self.data or []):
             self.async_set_updated_data(filtered)
 
+    def allegro_package_for(self, numbers: set[str]) -> dict | None:
+        """The Allegro package (shown or hidden by the dedup) with one of these numbers."""
+        if self.courier != "allegro" or not numbers:
+            return None
+        for package in self._allegro_raw_packages or []:
+            if get_parcel_tracking_numbers(package, "allegro") & numbers:
+                return package
+        return None
+
     async def _fetch_followed_inpost_parcels(self, listed: set) -> list:
         """Fetch InPost parcels that dropped out of the list before delivery.
 

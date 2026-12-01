@@ -10,16 +10,26 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_registry import async_get as async_get_entity_registry
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN, INTEGRATION_VERSION, CONF_PHONE, CONF_EMAIL, CONF_ALLEGRO_CONTEXT, DATA_IGNORED
+from .const import (
+    DOMAIN,
+    INTEGRATION_VERSION,
+    CONF_PHONE,
+    CONF_EMAIL,
+    CONF_ALLEGRO_CONTEXT,
+    DATA_IGNORED,
+    SIGNAL_ALLEGRO_UPDATED,
+)
 from .coordinator import ShipmentCoordinator
 from .helpers import (
     get_delivery_type,
     get_counted_parcels,
     get_orlen_pickup_code,
     get_parcel_id,
+    get_parcel_tracking_numbers,
     get_raw_status,
     is_delivered,
     normalize_status,
@@ -192,6 +202,17 @@ def _async_remove_old_entities(
     for entity_id in entities_to_remove:
         registry.async_remove(entity_id)
 
+
+# (Allegro package key) -> (attribute on the carrier parcel's sensor).
+_ALLEGRO_ORDER_ATTRIBUTES = (
+    ("order_id", "allegro_order_id"),
+    ("title", "allegro_title"),
+    ("sender", "allegro_seller"),
+    ("image_url", "allegro_image_url"),
+    ("order_url", "allegro_order_url"),
+)
+
+
 class ShipmentSensor(CoordinatorEntity[ShipmentCoordinator], SensorEntity):
     """Sensor for a single shipment."""
 
@@ -215,6 +236,13 @@ class ShipmentSensor(CoordinatorEntity[ShipmentCoordinator], SensorEntity):
             # Unfiltered courier sub-payloads (scan history, package lists).
             "history",
             "packages",
+            # Allegro order a carrier parcel belongs to (what was bought,
+            # from whom, and links to the order and the product image).
+            "allegro_order_id",
+            "allegro_title",
+            "allegro_seller",
+            "allegro_image_url",
+            "allegro_order_url",
         }
     )
 
@@ -252,6 +280,16 @@ class ShipmentSensor(CoordinatorEntity[ShipmentCoordinator], SensorEntity):
             model=self._courier.title(),
             sw_version=INTEGRATION_VERSION,
         )
+
+    async def async_added_to_hass(self) -> None:
+        """Carrier parcels also refresh when an Allegro account updates."""
+        await super().async_added_to_hass()
+        if self._courier != "allegro":
+            self.async_on_remove(
+                async_dispatcher_connect(
+                    self.hass, SIGNAL_ALLEGRO_UPDATED, self.async_write_ha_state
+                )
+            )
 
     @property
     def native_value(self) -> str:
@@ -299,7 +337,31 @@ class ShipmentSensor(CoordinatorEntity[ShipmentCoordinator], SensorEntity):
         elif self._courier == "orlen":
             self._add_orlen_attributes(attrs)
 
+        if self._courier != "allegro":
+            self._add_allegro_order_attributes(attrs)
+
         return attrs
+
+    def _add_allegro_order_attributes(self, attrs: dict) -> None:
+        """Say what was bought when this carrier parcel is an Allegro purchase.
+
+        The Allegro copy of the parcel is hidden (the carrier account shows
+        it), so its order details are shown here instead.
+        """
+        numbers = get_parcel_tracking_numbers(self.parcel_data, self._courier)
+        if not numbers:
+            return
+        for coordinator in list(self.coordinator.hass.data.get(DOMAIN, {}).values()):
+            if not isinstance(coordinator, ShipmentCoordinator) or coordinator.courier != "allegro":
+                continue
+            package = coordinator.allegro_package_for(numbers)
+            if package is None:
+                continue
+            for src, dst in _ALLEGRO_ORDER_ATTRIBUTES:
+                value = package.get(src)
+                if value:
+                    attrs[dst] = value
+            return
 
     def _get_account_contact(self) -> str | None:
         """Return the integration account identifier shown to the carrier."""
