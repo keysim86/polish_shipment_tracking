@@ -148,6 +148,12 @@ async def async_setup_entry(
             # If HA isn't running yet, queue and flush after startup.
             if has_initialized:
                 for new_sensor in new_entities:
+                    renamed_from = coordinator.renamed_parcels.pop(new_sensor._tracking_number, None)
+                    if renamed_from is not None:
+                        # An Allegro package that got its waybill: the same
+                        # shipment under a new id, not a new one.
+                        _fire_renamed_status_change(hass, coordinator, new_sensor, renamed_from)
+                        continue
                     _queue_or_fire_event(
                         hass,
                         f"{DOMAIN}_new_shipment",
@@ -176,6 +182,37 @@ async def async_setup_entry(
     global_sensor = hass.data[DOMAIN]["_active_shipments_sensor"]
     global_sensor.attach_coordinator(coordinator)
     entry.async_on_unload(lambda: global_sensor.detach_coordinator(coordinator))
+
+@callback
+def _fire_renamed_status_change(
+    hass: HomeAssistant,
+    coordinator: ShipmentCoordinator,
+    sensor: "ShipmentSensor",
+    previous: dict,
+) -> None:
+    """Report the status change of a shipment that also changed its id."""
+    courier = coordinator.courier
+    old_raw_status = get_raw_status(previous, courier)
+    new_raw_status = get_raw_status(sensor.parcel_data, courier)
+    old_status_key = normalize_status(old_raw_status, courier)
+    new_status_key = normalize_status(new_raw_status, courier)
+    if old_status_key == new_status_key:
+        return
+    _queue_or_fire_event(
+        hass,
+        f"{DOMAIN}_shipment_status_changed",
+        {
+            "courier": courier,
+            "shipment_id": sensor._tracking_number,
+            "previous_shipment_id": get_parcel_id(previous, courier),
+            "entity_id": getattr(sensor, "entity_id", None),
+            "old_status_raw": old_raw_status,
+            "old_status_key": old_status_key,
+            "new_status_raw": new_raw_status,
+            "new_status_key": new_status_key,
+        },
+    )
+
 
 def _async_remove_old_entities(
     hass: HomeAssistant,
@@ -530,6 +567,9 @@ class ShipmentSensor(CoordinatorEntity[ShipmentCoordinator], SensorEntity):
             "pickup_code": "pickup_code",
             "pickup_phone": "phone_number",
             "pickup_qr": "qr_code",
+            # Only for an order sent in several parcels: which one this is.
+            "parcel_index": "parcel_index",
+            "parcel_count": "parcel_count",
         }
         for src, dst in mapping.items():
             value = data.get(src)

@@ -649,9 +649,13 @@ class ShipmentTrackingCard extends HTMLElement {
     if (!title) return '';
     const rawUrl = attrs.allegro_order_url || (isAllegro ? attrs.tracking_url : null);
     const orderUrl = /^https:\/\//i.test(String(rawUrl || '')) ? safeUrl(rawUrl) : null;
-    const titleHtml = orderUrl
+    let titleHtml = orderUrl
       ? `<a href="${escapeHtml(orderUrl)}" target="_blank" rel="noopener noreferrer" class="modal-nav-link">${escapeHtml(title)}</a>`
       : escapeHtml(title);
+    if (isAllegro && attrs.parcel_count) {
+      // Parcel of an order sent in several parcels.
+      titleHtml += ` <span dir="ltr">(${escapeHtml(attrs.parcel_index)}/${escapeHtml(attrs.parcel_count)})</span>`;
+    }
     return `<div class="modal-info-block-row"><strong>${this._localize("dialog.allegro_order")}:</strong> <span class="val">${titleHtml}</span></div>`;
   }
 
@@ -1452,6 +1456,8 @@ class ShipmentTrackingCard extends HTMLElement {
           attrs.current_location || '',
           attrs.open_code || '',
           attrs.delivery_type || '',
+          attrs.parcel_index || '',
+          attrs.parcel_count || '',
         attrs.pickup_code || ''
       ].join('|'));
     });
@@ -1494,7 +1500,11 @@ class ShipmentTrackingCard extends HTMLElement {
             displayFriendlyName = `<span dir="ltr">${displayFriendlyName}</span>`;
         }
 
-        const line2 = isTrackingName ? "" : attributes.tracking_number;
+        let line2 = isTrackingName ? "" : attributes.tracking_number;
+        // One row per parcel of an Allegro order sent in several parcels: "(1/2)".
+        if (line2 && attributes.parcel_count && String(courier).toLowerCase() === 'allegro') {
+          line2 = `${line2} (${attributes.parcel_index}/${attributes.parcel_count})`;
+        }
         const displayLine2 = line2 ? `<span dir="ltr">${escapeHtml(line2)}</span>` : "";
 
         // Allegro packages carry the real carrier's icon (Allegro One / InPost /

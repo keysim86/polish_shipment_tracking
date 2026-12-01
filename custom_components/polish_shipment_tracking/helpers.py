@@ -596,6 +596,61 @@ def get_parcel_tracking_numbers(parcel: dict, courier: str) -> set[str]:
         if len(number) >= _MIN_MATCH_LENGTH
     }
 
+
+def number_allegro_split_parcels(packages: list) -> None:
+    """Set parcel_index / parcel_count on packages of an order sent in parts.
+
+    The myorders feed numbers them (see AllegroApi.get_order_meta); this
+    covers the packages it does not know, such as Allegro Business orders:
+    packages of one order still in the feed, ordered by waybill. Orders with
+    a single package are left alone.
+    """
+    by_order: dict[str, list[dict]] = {}
+    for package in packages or []:
+        if not isinstance(package, dict) or package.get("parcel_count"):
+            continue
+        order_id = package.get("order_id")
+        if order_id:
+            by_order.setdefault(str(order_id), []).append(package)
+    for group in by_order.values():
+        if len(group) < 2:
+            continue
+        group.sort(key=lambda package: str(package.get("waybill") or ""))
+        for index, package in enumerate(group, start=1):
+            package["parcel_index"] = index
+            package["parcel_count"] = len(group)
+
+
+def get_allegro_renamed_parcels(previous: list, current: list) -> dict[str, dict]:
+    """Map new id -> previous package for Allegro packages that only changed id.
+
+    A package is shown under its order id until the seller hands it to a
+    carrier, then under the waybill. That is the same parcel, not a new
+    shipment. When the order turns out to be split, the first package of it
+    takes the place of the order.
+    """
+    previous = [item for item in previous or [] if isinstance(item, dict)]
+    current = [item for item in current or [] if isinstance(item, dict)]
+    previous_ids = {get_parcel_id(item, "allegro") for item in previous}
+    current_ids = {get_parcel_id(item, "allegro") for item in current}
+    renamed: dict[str, dict] = {}
+    for old in previous:
+        old_id = get_parcel_id(old, "allegro")
+        order_id = old.get("order_id")
+        if not old_id or not order_id or old_id != order_id or old_id in current_ids:
+            continue
+        for package in current:
+            new_id = get_parcel_id(package, "allegro")
+            if (
+                new_id
+                and package.get("order_id") == order_id
+                and new_id not in previous_ids
+                and new_id not in renamed
+            ):
+                renamed[new_id] = old
+                break
+    return renamed
+
 def get_counted_parcels(parcels: list[dict], courier: str, shown_ids: set[str]) -> list[dict]:
     """Parcels the account shows as its own shipment sensors.
 

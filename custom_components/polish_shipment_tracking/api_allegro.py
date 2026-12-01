@@ -147,11 +147,21 @@ class AllegroApi:
                 waybills_data = primary.get("waybillsData") or (
                     order.get("delivery") or {}
                 ).get("waybillsData") or {}
-                for waybill in waybills_data.get("waybills") or []:
+                waybills = [
+                    waybill
+                    for waybill in waybills_data.get("waybills") or []
+                    if isinstance(waybill, dict) and waybill.get("waybillId")
+                ]
+                for index, waybill in enumerate(waybills, start=1):
                     waybill_id = waybill.get("waybillId")
-                    if not waybill_id:
-                        continue
                     entry = meta.setdefault(waybill_id, {})
+                    if len(waybills) > 1:
+                        # The seller sent the order in several parcels: each
+                        # is its own package in /packages. The order lists
+                        # every waybill, delivered ones too, so the position
+                        # stays put while the parcels arrive one by one.
+                        entry["parcel_index"] = index
+                        entry["parcel_count"] = len(waybills)
                     if seller and not entry.get("seller"):
                         entry["seller"] = seller
                     if delivery_name:

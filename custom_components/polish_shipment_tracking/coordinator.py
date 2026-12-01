@@ -33,6 +33,7 @@ from .const import (
     CONF_UPS_LOCALE,
 )
 from .helpers import get_parcel_detail_id, get_parcel_id, get_parcel_tracking_numbers
+from .helpers import get_allegro_renamed_parcels, number_allegro_split_parcels
 from .helpers import is_archived, is_delivered
 from .ignored import normalize_tracking_number
 from .api_inpost import InPostAuthError
@@ -99,6 +100,10 @@ class ShipmentCoordinator(DataUpdateCoordinator):
         # we can re-run the cross-courier dedup reactively (no refetch) when
         # another courier's coordinator updates and now covers a shared parcel.
         self._allegro_raw_packages: list | None = None
+        # Allegro only: packages of the last fetch that are an earlier package
+        # under a new id (order id -> waybill), keyed by the new id. The sensor
+        # platform fires no new_shipment event for them.
+        self.renamed_parcels: dict[str, dict] = {}
 
         super().__init__(
             hass,
@@ -230,6 +235,8 @@ class ShipmentCoordinator(DataUpdateCoordinator):
             self._remember_carrier_numbers(parcels)
             self._reconcile_ignore_list(parcels)
             filtered = self._filter_active_parcels(parcels)
+            if self.courier == "allegro":
+                self.renamed_parcels = get_allegro_renamed_parcels(self.data or [], filtered)
             return filtered
         except ConfigEntryAuthFailed:
             # Already classified as an auth failure (e.g. by the retry helper):
@@ -479,6 +486,9 @@ class ShipmentCoordinator(DataUpdateCoordinator):
                 # Attach seller (as sender) + pickup code/QR from the myorders
                 # feed; the /packages feed carries neither.
                 await self._enrich_allegro_order_meta(packages)
+                # Packages of an order sent in several parcels that myorders
+                # did not number (e.g. Allegro Business).
+                number_allegro_split_parcels(packages)
             # Cache pre-dedup packages for reactive re-dedup (see rededup_from_cache).
             self._allegro_raw_packages = list(packages)
             # An Allegro purchase is often shipped by a real carrier (InPost,
@@ -520,6 +530,8 @@ class ShipmentCoordinator(DataUpdateCoordinator):
         """
         if self.courier != "allegro" or self._allegro_raw_packages is None:
             return
+        # No new fetch here, so no package changed its id.
+        self.renamed_parcels = {}
         filtered = self._filter_active_parcels(
             self._dedup_allegro_against_couriers(list(self._allegro_raw_packages))
         )
@@ -639,6 +651,10 @@ class ShipmentCoordinator(DataUpdateCoordinator):
                 package["pickup_phone"] = info["phone"]
             if info.get("qr"):
                 package["pickup_qr"] = info["qr"]
+            if info.get("parcel_count"):
+                # Which parcel of an order sent in several parcels this is.
+                package["parcel_index"] = info.get("parcel_index")
+                package["parcel_count"] = info["parcel_count"]
 
     def _dedup_dhl_against_accounts(self, parcels):
         """Drop a DHL parcel shown to more than one household DHL account.
