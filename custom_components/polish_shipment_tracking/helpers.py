@@ -544,6 +544,58 @@ def is_delivered(data: dict, courier: str) -> bool:
     status_key = normalize_status(get_raw_status(data, courier), courier)
     return status_key in {"delivered", "returned", "cancelled"}
 
+
+# Shorter values are too generic to tie two accounts' parcels together.
+_MIN_MATCH_LENGTH = 6
+# Keys under which carriers expose another number of the same parcel (GLS
+# shipmentNo/trackingId, Pocztex consignment number, DPD's Allegro number).
+_TRACKING_ALIAS_KEYS = (
+    "shipmentNumber",
+    "shipmentNo",
+    "trackingId",
+    "trackingNumber",
+    "consignmentNumber",
+    "waybill",
+    # DPD lists Allegro Delivery parcels under their own waybill and keeps
+    # Allegro's "AD..." number here.
+    "display_waybill",
+    "parcelNumber",
+)
+
+
+def _normalize_number(value) -> str:
+    # Same form as ignored.normalize_tracking_number (kept free of HA imports).
+    return "".join(ch for ch in str(value or "") if ch.isalnum()).upper()
+
+
+def get_parcel_tracking_numbers(parcel: dict, courier: str) -> set[str]:
+    """Every tracking number a parcel is known under, normalized.
+
+    Used to recognise one physical parcel in an Allegro account and in the
+    account of the carrier that delivers it. An Allegro package is known by
+    its carrier waybill only: the order id is not a tracking number, so a
+    package that has not been handed to a carrier yet matches nothing.
+    """
+    if not isinstance(parcel, dict):
+        return set()
+    if courier == "allegro":
+        values = [parcel.get("waybill")]
+    else:
+        values = [get_parcel_id(parcel, courier)]
+        sources = [parcel]
+        if isinstance(parcel.get("trackingShipment"), dict):
+            sources.append(parcel["trackingShipment"])
+        for source in sources:
+            for key in _TRACKING_ALIAS_KEYS:
+                value = source.get(key)
+                if isinstance(value, (str, int)) and not isinstance(value, bool):
+                    values.append(value)
+    return {
+        number
+        for number in map(_normalize_number, values)
+        if len(number) >= _MIN_MATCH_LENGTH
+    }
+
 def get_counted_parcels(parcels: list[dict], courier: str, shown_ids: set[str]) -> list[dict]:
     """Parcels the account shows as its own shipment sensors.
 

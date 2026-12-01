@@ -197,6 +197,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
                     other.rededup_from_cache()
 
         entry.async_on_unload(coordinator.async_add_listener(_rededup_allegro))
+        # The first refresh ran before this listener existed: an Allegro
+        # account that loaded earlier may show this carrier's parcels.
+        _rededup_allegro()
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     

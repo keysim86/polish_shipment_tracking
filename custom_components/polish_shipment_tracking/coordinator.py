@@ -13,6 +13,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import (
+    DATA_CARRIER_NUMBERS,
     DATA_FOLLOWED,
     DATA_IGNORED,
     DOMAIN,
@@ -31,7 +32,7 @@ from .const import (
     CONF_ADDRESS_TOKEN,
     CONF_UPS_LOCALE,
 )
-from .helpers import get_parcel_detail_id, get_parcel_id
+from .helpers import get_parcel_detail_id, get_parcel_id, get_parcel_tracking_numbers
 from .helpers import is_archived, is_delivered
 from .ignored import normalize_tracking_number
 from .api_inpost import InPostAuthError
@@ -226,6 +227,7 @@ class ShipmentCoordinator(DataUpdateCoordinator):
         try:
             parcels = await self._fetch_parcels_with_retry()
             self._persist_rotated_auth_if_changed()
+            self._remember_carrier_numbers(parcels)
             self._reconcile_ignore_list(parcels)
             filtered = self._filter_active_parcels(parcels)
             return filtered
@@ -670,38 +672,65 @@ class ShipmentCoordinator(DataUpdateCoordinator):
 
         return [p for p in parcels if not _owner_shows_it(p)]
 
-    def _dedup_allegro_against_couriers(self, packages):
-        """Hide Allegro packages already tracked under their real courier."""
+    def _remember_carrier_numbers(self, parcels) -> None:
+        """Remember every number a carrier account returned, for Allegro.
 
-        def _norm(value):
-            return "".join(ch for ch in str(value or "") if ch.isalnum()).upper()
+        Recorded before the active/ignore filter on purpose: a parcel the
+        carrier reports as delivered, or that the user ignored in the carrier
+        account, is still the carrier's parcel and must not come back as an
+        Allegro package (Allegro often reports a parcel as under way after the
+        carrier has delivered it).
+        """
+        if self.courier == "allegro" or not isinstance(parcels, list):
+            return
+        numbers: set[str] = self.hass.data.setdefault(DOMAIN, {}).setdefault(
+            DATA_CARRIER_NUMBERS, set()
+        )
+        for parcel in parcels:
+            numbers |= get_parcel_tracking_numbers(parcel, self.courier)
 
-        tracked_elsewhere = set()
-        for coordinator in self.hass.data.get(DOMAIN, {}).values():
+    def _carrier_tracking_numbers(self) -> set[str]:
+        """Tracking numbers the carrier accounts in this HA hold or held.
+
+        Kept after the carrier drops a parcel too: carriers usually report the
+        pickup before Allegro does, and the package must not pop back up as a
+        new Allegro shipment in between. Lives in hass.data, so it survives a
+        reload of the carrier entry; it is cleared by a restart.
+        """
+        domain_data = self.hass.data.setdefault(DOMAIN, {})
+        numbers: set[str] = domain_data.setdefault(DATA_CARRIER_NUMBERS, set())
+        for coordinator in list(domain_data.values()):
             if not isinstance(coordinator, ShipmentCoordinator):
                 continue
             if coordinator is self or coordinator.courier == "allegro":
                 continue
-            for parcel in (coordinator.data or []):
-                if not isinstance(parcel, dict):
-                    continue
-                normalized = _norm(get_parcel_id(parcel, coordinator.courier))
-                if normalized:
-                    tracked_elsewhere.add(normalized)
+            # Also the current data: a single-parcel refresh updates it
+            # without a full fetch.
+            for parcel in coordinator.data or []:
+                numbers |= get_parcel_tracking_numbers(parcel, coordinator.courier)
+        return numbers
 
+    def _dedup_allegro_against_couriers(self, packages):
+        """Hide Allegro packages already tracked under their real courier.
+
+        A package and a carrier parcel are the same parcel when they share
+        any tracking number (see get_parcel_tracking_numbers). Packages with
+        no waybill yet match nothing and stay visible.
+        """
+        tracked_elsewhere = self._carrier_tracking_numbers()
         if not tracked_elsewhere:
             return packages
 
-        kept = []
-        for package in packages:
-            waybill = _norm(package.get("waybill"))
-            if waybill and waybill in tracked_elsewhere:
-                _LOGGER.debug(
-                    "Allegro: hiding package %s, already tracked by its real courier",
-                    package.get("waybill"),
-                )
-                continue
-            kept.append(package)
+        kept = [
+            package
+            for package in packages
+            if not (get_parcel_tracking_numbers(package, "allegro") & tracked_elsewhere)
+        ]
+        if len(kept) != len(packages):
+            _LOGGER.debug(
+                "Allegro: hiding %d package(s) already tracked by their real courier",
+                len(packages) - len(kept),
+            )
         return kept
 
     async def _enrich_dpd_parcels(self, parcels):

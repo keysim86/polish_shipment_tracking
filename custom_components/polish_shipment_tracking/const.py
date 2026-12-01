@@ -11,6 +11,9 @@ SERVICE_IGNORE_SHIPMENT = "ignore_shipment"
 SERVICE_UNIGNORE_SHIPMENT = "unignore_shipment"
 # hass.data[DOMAIN] key of the shared FollowedShipments store.
 DATA_FOLLOWED = "_followed"
+# hass.data[DOMAIN] key of the set of tracking numbers the carrier accounts
+# have returned since startup (see ShipmentCoordinator._carrier_tracking_numbers).
+DATA_CARRIER_NUMBERS = "_carrier_tracking_numbers"
 SERVICE_TRACK_SHIPMENT = "track_shipment"
 ATTR_TRACKING_NUMBER = "tracking_number"
 
