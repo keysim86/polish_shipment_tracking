@@ -111,7 +111,7 @@ Integracja tworzy encję `sensor` dla każdej aktywnej (niedostarczonej) przesy�
 
 Logowanie jak w aplikacji ORLEN Paczka: podajesz numer telefonu, dostajesz kod SMS i go wpisujesz (tak samo jak InPost/DPD). Numer telefonu jest identyfikatorem konta.
 
-Pokazywane są tylko przesyłki **przychodzące** (odbierane), a nie nadawane przez Ciebie. Dla każdej przesyłki widać status, punkt odbioru (automat/punkt), kod odbioru (PIN) oraz nadawcę.
+Pokazywane są tylko przesyłki **przychodzące** (odbierane), a nie nadawane przez Ciebie. Dla każdej przesyłki widać status, historię, punkt odbioru (automat/punkt) oraz nadawcę. Kod odbioru (PIN) pojawia się dopiero, gdy paczka jest już w automacie lub punkcie; ORLEN wysyła go wcześniej, ale przedtem nic nie otwiera.
 
 Dodanie konta rejestruje Home Assistant jako kolejne urządzenie – aplikacja na telefonie działa dalej (ORLEN pozwala na wiele urządzeń).
 

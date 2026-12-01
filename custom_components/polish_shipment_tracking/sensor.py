@@ -18,6 +18,7 @@ from .coordinator import ShipmentCoordinator
 from .helpers import (
     get_delivery_type,
     get_counted_parcels,
+    get_orlen_pickup_code,
     get_parcel_id,
     get_raw_status,
     is_delivered,
@@ -474,11 +475,16 @@ class ShipmentSensor(CoordinatorEntity[ShipmentCoordinator], SensorEntity):
                 attrs[dst] = value
 
     def _add_orlen_attributes(self, attrs: dict) -> None:
-        """Add ORLEN Paczka attributes (pickup point + collection PIN)."""
+        """Add ORLEN Paczka attributes (pickup point, collection PIN, history)."""
         data = self.parcel_data
+        # pickup_code and history are in _unrecorded_attributes.
+        pickup_code = get_orlen_pickup_code(data)
+        if pickup_code:
+            attrs["pickup_code"] = pickup_code
+        if data.get("events"):
+            attrs["history"] = data["events"]
         mapping = {
             "sender": "sender",
-            "pickup_code": "pickup_code",
             "pickup_point_name": "pickup_point_name",
             "location": "location",
             "statusname": "current_step",
