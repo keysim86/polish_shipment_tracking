@@ -14,6 +14,7 @@ import voluptuous as vol
 from .const import (
     ATTR_TRACKING_NUMBER,
     CONF_COURIER,
+    DATA_CARRIER_NUMBERS,
     DATA_FOLLOWED,
     DATA_IGNORED,
     DOMAIN,
@@ -171,6 +172,18 @@ async def async_setup(hass: HomeAssistant, config: dict):
 
     return True
 
+@callback
+def _rededup_all_allegro(hass: HomeAssistant) -> None:
+    """Re-run the cross-courier dedup of every loaded Allegro account.
+
+    Allegro coordinators are resolved dynamically, so this works regardless
+    of entry load order and covers multiple Allegro accounts.
+    """
+    for other in list(hass.data.get(DOMAIN, {}).values()):
+        if isinstance(other, ShipmentCoordinator) and other.courier == "allegro":
+            other.rededup_from_cache()
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
     """Set up from a config entry."""
     await _async_migrate_unique_ids(hass, entry)
@@ -194,9 +207,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
     if coordinator.courier != "allegro":
         @callback
         def _rededup_allegro() -> None:
-            for other in list(hass.data.get(DOMAIN, {}).values()):
-                if isinstance(other, ShipmentCoordinator) and other.courier == "allegro":
-                    other.rededup_from_cache()
+            _rededup_all_allegro(hass)
 
         entry.async_on_unload(coordinator.async_add_listener(_rededup_allegro))
         # The first refresh ran before this listener existed: an Allegro
@@ -222,6 +233,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry):
         coordinator = hass.data[DOMAIN].pop(entry.entry_id, None)
         if coordinator is not None:
             await coordinator.async_close()
+            if coordinator.courier != "allegro":
+                # A disabled account no longer hides Allegro copies of its
+                # parcels (a reload keeps its numbers, see
+                # ShipmentCoordinator._carrier_tracking_numbers).
+                _rededup_all_allegro(hass)
 
     # If no more entries, unregister frontend? 
     # Actually, keep it for now as there might be other entries.
@@ -229,3 +245,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry):
     
     return unload_ok
 
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Forget the tracking numbers a removed carrier account returned."""
+    hass.data.get(DOMAIN, {}).get(DATA_CARRIER_NUMBERS, {}).pop(entry.entry_id, None)
+    # Allegro copies of that account's parcels come back right away.
+    _rededup_all_allegro(hass)

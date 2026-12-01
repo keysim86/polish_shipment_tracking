@@ -708,22 +708,32 @@ class ShipmentCoordinator(DataUpdateCoordinator):
         """
         if self.courier == "allegro" or not isinstance(parcels, list):
             return
-        numbers: set[str] = self.hass.data.setdefault(DOMAIN, {}).setdefault(
-            DATA_CARRIER_NUMBERS, set()
+        by_entry: dict[str, set[str]] = self.hass.data.setdefault(DOMAIN, {}).setdefault(
+            DATA_CARRIER_NUMBERS, {}
         )
+        numbers = by_entry.setdefault(self.entry.entry_id, set())
         for parcel in parcels:
             numbers |= get_parcel_tracking_numbers(parcel, self.courier)
 
     def _carrier_tracking_numbers(self) -> set[str]:
         """Tracking numbers the carrier accounts in this HA hold or held.
 
-        Kept after the carrier drops a parcel too: carriers usually report the
+        Kept after a carrier drops a parcel too: carriers usually report the
         pickup before Allegro does, and the package must not pop back up as a
-        new Allegro shipment in between. Lives in hass.data, so it survives a
-        reload of the carrier entry; it is cleared by a restart.
+        new Allegro shipment in between. The numbers live in hass.data per
+        config entry, so they survive a reload of the carrier entry and are
+        cleared by a restart. Only entries that exist and are enabled count:
+        when an account is disabled or removed, the parcels it showed come
+        back as Allegro packages (see async_unload_entry and
+        async_remove_entry).
         """
         domain_data = self.hass.data.setdefault(DOMAIN, {})
-        numbers: set[str] = domain_data.setdefault(DATA_CARRIER_NUMBERS, set())
+        by_entry: dict[str, set[str]] = domain_data.setdefault(DATA_CARRIER_NUMBERS, {})
+        numbers: set[str] = set()
+        for entry_id, remembered in by_entry.items():
+            entry = self.hass.config_entries.async_get_entry(entry_id)
+            if entry is not None and entry.disabled_by is None:
+                numbers |= remembered
         for coordinator in list(domain_data.values()):
             if not isinstance(coordinator, ShipmentCoordinator):
                 continue

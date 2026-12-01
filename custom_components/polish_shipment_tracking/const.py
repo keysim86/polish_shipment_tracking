@@ -11,8 +11,9 @@ SERVICE_IGNORE_SHIPMENT = "ignore_shipment"
 SERVICE_UNIGNORE_SHIPMENT = "unignore_shipment"
 # hass.data[DOMAIN] key of the shared FollowedShipments store.
 DATA_FOLLOWED = "_followed"
-# hass.data[DOMAIN] key of the set of tracking numbers the carrier accounts
-# have returned since startup (see ShipmentCoordinator._carrier_tracking_numbers).
+# hass.data[DOMAIN] key of the dict config entry id -> set of tracking numbers
+# that carrier account has returned since startup (see
+# ShipmentCoordinator._carrier_tracking_numbers).
 DATA_CARRIER_NUMBERS = "_carrier_tracking_numbers"
 # Dispatcher signal sent when an Allegro account updates, so carrier parcels
 # refresh the Allegro order details they show.
