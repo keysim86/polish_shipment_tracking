@@ -634,11 +634,16 @@ def get_allegro_renamed_parcels(previous: list, current: list) -> dict[str, dict
     previous_ids = {get_parcel_id(item, "allegro") for item in previous}
     current_ids = {get_parcel_id(item, "allegro") for item in current}
     renamed: dict[str, dict] = {}
+    handled: set = set()
     for old in previous:
         old_id = get_parcel_id(old, "allegro")
         order_id = old.get("order_id")
         if not old_id or not order_id or old_id != order_id or old_id in current_ids:
             continue
+        if old_id in handled:
+            # Two packages shared the order id: they had one sensor only.
+            continue
+        handled.add(old_id)
         for package in current:
             new_id = get_parcel_id(package, "allegro")
             if (
@@ -650,6 +655,7 @@ def get_allegro_renamed_parcels(previous: list, current: list) -> dict[str, dict
                 renamed[new_id] = old
                 break
     return renamed
+
 
 def get_counted_parcels(parcels: list[dict], courier: str, shown_ids: set[str]) -> list[dict]:
     """Parcels the account shows as its own shipment sensors.
