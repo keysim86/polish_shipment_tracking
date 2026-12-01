@@ -1491,19 +1491,23 @@ class ShipmentTrackingCard extends HTMLElement {
         const courier = attributes.courier || attributes.attribution || (entityId.includes('inpost') ? 'InPost' : defaultCourier);
         
         const isTrackingName = friendlyName === attributes.tracking_number;
+        // One row per parcel of an Allegro order sent in several parcels: "(1/2)".
+        const partSuffix = (attributes.parcel_count && String(courier).toLowerCase() === 'allegro')
+          ? ` (${attributes.parcel_index}/${attributes.parcel_count})`
+          : '';
         let nameClass = "name";
         // Escaped once here; the markup below interpolates it as-is.
         let displayFriendlyName = escapeHtml(friendlyName);
 
         if (isTrackingName) {
             nameClass += " truncate-left";
-            displayFriendlyName = `<span dir="ltr">${displayFriendlyName}</span>`;
+            // No second line to carry the number: it goes after the name.
+            displayFriendlyName = `<span dir="ltr">${escapeHtml(`${friendlyName}${partSuffix}`)}</span>`;
         }
 
         let line2 = isTrackingName ? "" : attributes.tracking_number;
-        // One row per parcel of an Allegro order sent in several parcels: "(1/2)".
-        if (line2 && attributes.parcel_count && String(courier).toLowerCase() === 'allegro') {
-          line2 = `${line2} (${attributes.parcel_index}/${attributes.parcel_count})`;
+        if (line2) {
+          line2 = `${line2}${partSuffix}`;
         }
         const displayLine2 = line2 ? `<span dir="ltr">${escapeHtml(line2)}</span>` : "";
 
