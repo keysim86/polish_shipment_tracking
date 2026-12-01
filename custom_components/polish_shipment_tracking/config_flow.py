@@ -4,7 +4,7 @@ import uuid
 import json
 import logging
 from homeassistant import config_entries
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.aiohttp_client import async_create_clientsession, async_get_clientsession
 
 from .const import (
     DOMAIN,
@@ -94,7 +94,11 @@ class ShipmentTrackingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
                 elif self.courier == "dhl":
                     from .api_dhl import DhlApi
-                    self.api_instance = DhlApi(session)
+                    # DhlApi carries its own cookies. HA's shared cookie jar
+                    # would add another account's access-token to this login.
+                    self.api_instance = DhlApi(
+                        async_create_clientsession(self.hass, cookie_jar=aiohttp.DummyCookieJar())
+                    )
                     await self.api_instance.generate_code(self.phone)
 
                 return await self.async_step_sms()
@@ -380,7 +384,9 @@ class ShipmentTrackingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 await self.api_instance.send_code(self.phone, self.device_uid)
             elif self.courier == "dhl":
                 from .api_dhl import DhlApi
-                self.api_instance = DhlApi(session)
+                self.api_instance = DhlApi(
+                    async_create_clientsession(self.hass, cookie_jar=aiohttp.DummyCookieJar())
+                )
                 await self.api_instance.generate_code(self.phone)
         except Exception as e:
             _LOGGER.exception("Reauth SMS send failed for %s: %s", self.courier, e)
@@ -508,8 +514,7 @@ class ShipmentTrackingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     }
                 
                 elif self.courier == "dhl":
-                    from .api_dhl import DhlApi
-                    api = DhlApi(session)
+                    api = self.api_instance
                     data = await api.validate_code(self.phone, code, self.device_uid)
                     token = data.get("accessToken") or data.get("data", {}).get("accessToken")
                     
