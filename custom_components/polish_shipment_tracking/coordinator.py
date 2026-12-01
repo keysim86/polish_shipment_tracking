@@ -487,7 +487,8 @@ class ShipmentCoordinator(DataUpdateCoordinator):
 
         elif self.courier == "allegro":
             data = await self.api.get_parcels()
-            packages = data.get("packages", []) if isinstance(data, dict) else []
+            listed = isinstance(data, dict) and isinstance(data.get("packages"), list)
+            packages = data["packages"] if listed else []
             if packages:
                 # Attach seller (as sender) + pickup code/QR from the myorders
                 # feed; the /packages feed carries neither.
@@ -495,11 +496,17 @@ class ShipmentCoordinator(DataUpdateCoordinator):
                 # Packages of an order sent in several parcels that myorders
                 # did not number (e.g. Allegro Business).
                 number_allegro_split_parcels(packages)
-            # An order ignored while pending: its packages that got a waybill
-            # since the last fetch are ignored under it.
-            self._carry_order_ignore_to_waybills(self._allegro_raw_packages, packages)
-            # Cache pre-dedup packages for reactive re-dedup (see rededup_from_cache).
-            self._allegro_raw_packages = list(packages)
+            if listed:
+                # An order ignored while pending: its packages that got a waybill
+                # since the last fetch are ignored under it.
+                self._carry_order_ignore_to_waybills(self._allegro_raw_packages, packages)
+                # Cache pre-dedup packages for reactive re-dedup (see rededup_from_cache).
+                self._allegro_raw_packages = list(packages)
+            else:
+                # An answer without a package list is no baseline: compared with
+                # it, every waybill of the next fetch would look new and shipped
+                # siblings of an ignored order would get ignored too.
+                self._allegro_raw_packages = None
             # An Allegro purchase is often shipped by a real carrier (InPost,
             # DHL, ...). If that same parcel is ALSO tracked directly via its
             # courier integration here, it would show twice. Prefer the real

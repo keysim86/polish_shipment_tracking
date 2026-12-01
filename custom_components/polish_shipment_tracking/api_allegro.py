@@ -148,13 +148,19 @@ class AllegroApi:
                     order.get("delivery") or {}
                 ).get("waybillsData") or {}
                 # One entry per waybill id: a repeated one is the same parcel.
-                waybills = list(
-                    {
-                        waybill["waybillId"]: waybill
-                        for waybill in waybills_data.get("waybills") or []
-                        if isinstance(waybill, dict) and waybill.get("waybillId")
-                    }.values()
-                )
+                # Keep its first position, but prefer the record that carries
+                # the pickup code, so a bare duplicate cannot drop it.
+                unique: dict = {}
+                for waybill in waybills_data.get("waybills") or []:
+                    if not (isinstance(waybill, dict) and waybill.get("waybillId")):
+                        continue
+                    known = unique.get(waybill["waybillId"])
+                    if known is None or (
+                        not isinstance(known.get("pickupCode"), dict)
+                        and isinstance(waybill.get("pickupCode"), dict)
+                    ):
+                        unique[waybill["waybillId"]] = waybill
+                waybills = list(unique.values())
                 for index, waybill in enumerate(waybills, start=1):
                     waybill_id = waybill.get("waybillId")
                     entry = meta.setdefault(waybill_id, {})
