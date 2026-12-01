@@ -147,11 +147,14 @@ class AllegroApi:
                 waybills_data = primary.get("waybillsData") or (
                     order.get("delivery") or {}
                 ).get("waybillsData") or {}
-                waybills = [
-                    waybill
-                    for waybill in waybills_data.get("waybills") or []
-                    if isinstance(waybill, dict) and waybill.get("waybillId")
-                ]
+                # One entry per waybill id: a repeated one is the same parcel.
+                waybills = list(
+                    {
+                        waybill["waybillId"]: waybill
+                        for waybill in waybills_data.get("waybills") or []
+                        if isinstance(waybill, dict) and waybill.get("waybillId")
+                    }.values()
+                )
                 for index, waybill in enumerate(waybills, start=1):
                     waybill_id = waybill.get("waybillId")
                     entry = meta.setdefault(waybill_id, {})

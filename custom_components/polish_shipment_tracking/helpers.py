@@ -602,8 +602,11 @@ def number_allegro_split_parcels(packages: list) -> None:
 
     The myorders feed numbers them (see AllegroApi.get_order_meta); this
     covers the packages it does not know, such as Allegro Business orders:
-    packages of one order still in the feed, ordered by waybill. Orders with
-    a single package are left alone.
+    packages of one order still in the feed, ordered by waybill. Packages
+    without a waybill come last, so a package that gets one does not shift the
+    numbers of the shipped ones; those of one order share a sensor (see
+    get_parcel_id) and so share one number. Orders with a single parcel are
+    left alone.
     """
     by_order: dict[str, list[dict]] = {}
     for package in packages or []:
@@ -613,12 +616,18 @@ def number_allegro_split_parcels(packages: list) -> None:
         if order_id:
             by_order.setdefault(str(order_id), []).append(package)
     for group in by_order.values():
-        if len(group) < 2:
+        group.sort(
+            key=lambda package: (not package.get("waybill"), str(package.get("waybill") or ""))
+        )
+        # One position per sensor: packages with the same id are one parcel.
+        positions: dict[str, int] = {}
+        for package in group:
+            positions.setdefault(get_parcel_id(package, "allegro"), len(positions) + 1)
+        if len(positions) < 2:
             continue
-        group.sort(key=lambda package: str(package.get("waybill") or ""))
-        for index, package in enumerate(group, start=1):
-            package["parcel_index"] = index
-            package["parcel_count"] = len(group)
+        for package in group:
+            package["parcel_index"] = positions[get_parcel_id(package, "allegro")]
+            package["parcel_count"] = len(positions)
 
 
 def get_allegro_renamed_parcels(previous: list, current: list) -> dict[str, dict]:
