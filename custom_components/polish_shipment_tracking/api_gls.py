@@ -217,9 +217,15 @@ class GlsApi:
         }
 
         async with asyncio.timeout(30):
-            async with self._session.request(method, url, headers=headers, json=json_data) as resp:
+            async with self._session.request(
+                method, url, headers=headers, json=json_data, allow_redirects=False
+            ) as resp:
                 text = await resp.text()
                 body = _try_json(text)
+                if 300 <= resp.status < 400:
+                    # GLS's gateway answers rejected headers (token, API key or
+                    # signature) with a redirect; following it can end as "no parcels".
+                    raise GlsUnavailable(f"GLS API Error: {resp.status} - redirected, request headers rejected")
                 if resp.status == 500 and text.strip() == "404 page not found":
                     # What GLS answers for a session it no longer knows (for
                     # example after the app logged the account in again).
