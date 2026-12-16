@@ -180,8 +180,8 @@ class ShipmentTrackingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             ):
                 errors["base"] = "reauth_wrong_account"
             else:
+                from .api_gls import GlsApi, GlsUnavailable
                 try:
-                    from .api_gls import GlsApi
                     async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as gls_session:
                         api = GlsApi(gls_session, session_id=str(uuid.uuid4()))
                         data = await api.login(phone, password)
@@ -204,6 +204,10 @@ class ShipmentTrackingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             **entry_tokens,
                         }
                     )
+                except (GlsUnavailable, aiohttp.ClientError, TimeoutError) as e:
+                    # Refused or unreachable: "check your credentials" would mislead.
+                    _LOGGER.error("GLS sign-in could not be completed: %s", str(e) or type(e).__name__)
+                    errors["base"] = "cannot_connect"
                 except Exception as e:
                     _LOGGER.exception("GLS login failed: %s", e)
                     errors["base"] = "auth_error"

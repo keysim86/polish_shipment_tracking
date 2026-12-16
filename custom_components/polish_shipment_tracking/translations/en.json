@@ -61,6 +61,7 @@
     },
     "error": {
       "auth_error": "Authentication failed. Please check your credentials.",
+      "cannot_connect": "The courier's service refused or did not answer the request. This is not a password problem - try again later and check the log.",
       "invalid_code": "Invalid verification code.",
       "unknown": "Unexpected error occurred.",
       "inpost_no_code": "There is no sign-in code in the pasted text. After signing in, paste the whole address from the browser's address bar (…/callback?code=…).",

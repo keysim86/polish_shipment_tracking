@@ -36,6 +36,7 @@ from .helpers import get_parcel_detail_id, get_parcel_id, get_parcel_tracking_nu
 from .helpers import get_allegro_renamed_parcels, number_allegro_split_parcels
 from .helpers import is_archived, is_delivered
 from .ignored import is_valid_key, normalize_tracking_number
+from .api_gls import GlsUnavailable
 from .api_inpost import InPostAuthError
 from .api_helpers import normalize_phone
 
@@ -73,12 +74,17 @@ _UNAUTHORIZED_MARKERS = (
 
 def _is_auth_rejection(err) -> bool:
     """True when the error means the saved credentials are no longer valid."""
+    if isinstance(err, GlsUnavailable):
+        return False
     text = str(err).lower()
     return any(marker in text for marker in _AUTH_REJECTION_MARKERS)
 
 
 def _looks_unauthorized(err) -> bool:
     """True for a plain 401/403 that a token refresh might still fix."""
+    # GLS answers 403 when it blocks a client or a path: not a login problem.
+    if isinstance(err, GlsUnavailable):
+        return False
     text = str(err).lower()
     return any(marker in text for marker in _UNAUTHORIZED_MARKERS)
 

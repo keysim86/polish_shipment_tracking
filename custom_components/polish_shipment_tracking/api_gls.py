@@ -23,6 +23,13 @@ class GlsSessionLost(Exception):
     """GLS no longer accepts the registered SessionId."""
 
 
+class GlsUnavailable(Exception):
+    """The myGLS API refused or failed a request; the saved login is not the problem.
+
+    Signing in again cannot help, so this must not start re-authentication.
+    """
+
+
 class GlsApi:
     """Client for the myGLS mobile API."""
 
@@ -116,7 +123,11 @@ class GlsApi:
         self._expires_at = _jwt_exp(self._token) or int(time.time()) + int(api_token_data.get("expires_in", 3600))
         self._session_registered = None
 
-        await self.ensure_session()
+        try:
+            await self.ensure_session()
+        except Exception as err:
+            # B2C has accepted the password by now, so typing it again fixes nothing.
+            raise GlsUnavailable(f"session registration failed: {str(err) or type(err).__name__}") from err
         return self.export_auth_data()
 
     def export_auth_data(self) -> dict:
@@ -213,6 +224,10 @@ class GlsApi:
                     # What GLS answers for a session it no longer knows (for
                     # example after the app logged the account in again).
                     raise GlsSessionLost(f"GLS API Error: {resp.status} - {error_detail(text)}")
+                if resp.status == 403:
+                    # GLS's gateway refusing the client or the path (only 401 means
+                    # the access token is not valid).
+                    raise GlsUnavailable(f"GLS API Error: {resp.status} - {error_detail(text)}")
                 if resp.status >= 400:
                     raise Exception(f"GLS API Error: {resp.status} - {error_detail(text)}")
                 return body
