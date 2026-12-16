@@ -34,7 +34,7 @@ from .const import (
 )
 from .helpers import get_parcel_detail_id, get_parcel_id, get_parcel_tracking_numbers
 from .helpers import get_allegro_renamed_parcels, number_allegro_split_parcels
-from .helpers import is_archived, is_delivered
+from .helpers import is_archived, is_delivered, management_url_from
 from .ignored import is_valid_key, normalize_tracking_number
 from .api_gls import GlsUnavailable
 from .api_inpost import InPostAuthError
@@ -1188,6 +1188,24 @@ class ShipmentCoordinator(DataUpdateCoordinator):
             },
         )
         self._saved_auth = current
+
+    async def async_dpd_management_url(self, tracking_number: str) -> str | None:
+        """DPD's page where the delivery of this parcel is changed.
+
+        A capability link: hand it to whoever asked, never log its content.
+        """
+        try:
+            response = await self.api.get_manage_package_url(tracking_number)
+        finally:
+            # The request may have renewed the DPD token in-line: save it now
+            # rather than at the next poll.
+            self._persist_rotated_auth_if_changed()
+        _LOGGER.debug(
+            "DPD manage URL response for %s received (%s)",
+            tracking_number,
+            sorted(response) if isinstance(response, dict) else type(response).__name__,
+        )
+        return management_url_from(response)
 
     def _persist_gls_auth_if_changed(self):
         """Persist GLS auth/session changes made during automatic refresh."""

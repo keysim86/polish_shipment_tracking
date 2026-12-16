@@ -128,6 +128,16 @@
           "description": "Tracking number of the InPost shipment."
         }
       }
+    },
+    "get_dpd_management_url": {
+      "name": "DPD parcel page",
+      "description": "Returns the link to DPD's page for one parcel, where the delivery date or place is changed.",
+      "fields": {
+        "tracking_number": {
+          "name": "Tracking number",
+          "description": "Tracking number of the DPD shipment."
+        }
+      }
     }
   }
 }

@@ -27,11 +27,13 @@ from .coordinator import ShipmentCoordinator
 from .helpers import (
     get_delivery_type,
     get_counted_parcels,
+    get_dpd_delivery_date,
     get_orlen_pickup_code,
     get_parcel_id,
     get_parcel_tracking_numbers,
     get_raw_status,
     is_delivered,
+    is_dpd_rescheduled,
     normalize_status,
 )
 
@@ -310,6 +312,9 @@ class ShipmentSensor(CoordinatorEntity[ShipmentCoordinator], SensorEntity):
         self._attr_unique_id = f"{self._courier}_{coordinator.entry.entry_id}_{tracking_number}"
         self._attr_translation_key = "shipment_status"
         self.parcel_data = parcel_data
+        # Last delivery date DPD showed: an event fires when it moves.
+        text, iso = get_dpd_delivery_date(parcel_data) if self._courier == "dpd" else (None, None)
+        self._delivery_date = iso or text
 
         account_id = (
             coordinator.entry.data.get(CONF_PHONE)
@@ -458,6 +463,41 @@ class ShipmentSensor(CoordinatorEntity[ShipmentCoordinator], SensorEntity):
             ).strip()
         if name:
             attrs["sender"] = name
+
+        text, iso = get_dpd_delivery_date(self.parcel_data)
+        if text:
+            attrs["estimated_delivery"] = text
+            if iso:
+                attrs["estimated_delivery_date"] = iso
+        attrs["delivery_rescheduled"] = is_dpd_rescheduled(self.parcel_data)
+
+    @callback
+    def _announce_delivery_date(self, parcel: dict) -> None:
+        """Fire an event when DPD moves the delivery to another day."""
+        text, iso = get_dpd_delivery_date(parcel)
+        if text is None:
+            return
+        previous, current = self._delivery_date, iso or text
+        if current == previous:
+            return
+        self._delivery_date = current
+        rescheduled = is_dpd_rescheduled(parcel)
+        # The first date DPD shows is not a change, unless it is a reschedule.
+        if previous is None and not rescheduled:
+            return
+        _queue_or_fire_event(
+            self.coordinator.hass,
+            f"{DOMAIN}_delivery_date_changed",
+            {
+                "courier": self._courier,
+                "shipment_id": self._tracking_number,
+                "entity_id": getattr(self, "entity_id", None),
+                "delivery_date": text,
+                "delivery_date_iso": iso,
+                "previous_delivery_date": previous,
+                "rescheduled": rescheduled,
+            },
+        )
 
     def _add_dhl_attributes(self, attrs: dict) -> None:
         """Add DHL specific attributes.
@@ -654,6 +694,8 @@ class ShipmentSensor(CoordinatorEntity[ShipmentCoordinator], SensorEntity):
                     f"{DOMAIN}_shipment_status_changed",
                     event_data,
                 )
+            if self._courier == "dpd":
+                self._announce_delivery_date(my_parcel)
             self.parcel_data = my_parcel
             self.async_write_ha_state()
         else:

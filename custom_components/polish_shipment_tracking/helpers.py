@@ -1,5 +1,69 @@
 """Helper functions for Polish Shipment Tracking."""
+import re
+from datetime import date
+
 from .const import DOMAIN
+
+# DPD writes dates as "Czwartek 17.12.2026".
+_DATE_DMY = re.compile(r"(\d{1,2})\.(\d{1,2})\.(\d{4})")
+_DATE_YMD = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
+
+
+def _iso_date(text: str) -> str | None:
+    """ISO form of the date a courier wrote into ``text``, if there is one."""
+    match = _DATE_DMY.search(text)
+    if match:
+        day, month, year = (int(part) for part in match.groups())
+    else:
+        match = _DATE_YMD.match(text)
+        if not match:
+            return None
+        year, month, day = (int(part) for part in match.groups())
+    try:
+        return date(year, month, day).isoformat()
+    except ValueError:
+        return None
+
+
+def get_dpd_delivery_date(parcel: dict) -> tuple[str | None, str | None]:
+    """Planned DPD delivery as (DPD's own text, ISO date), when DPD knows one.
+
+    ``new_delivery_date`` appears after a reschedule and wins over the planned one.
+    """
+    if not isinstance(parcel, dict):
+        return None, None
+    delivery = parcel.get("delivery")
+    if not isinstance(delivery, dict):
+        delivery = {}
+    for value in (
+        delivery.get("new_delivery_date"),
+        delivery.get("planned_delivery_date"),
+        parcel.get("planned_delivery_date"),
+    ):
+        if isinstance(value, str) and value.strip():
+            return value.strip(), _iso_date(value)
+    return None, None
+
+
+def is_dpd_rescheduled(parcel: dict) -> bool:
+    """True when DPD moved the delivery to a new date."""
+    if not isinstance(parcel, dict):
+        return False
+    delivery = parcel.get("delivery")
+    if isinstance(delivery, dict) and str(delivery.get("new_delivery_date") or "").strip():
+        return True
+    return (parcel.get("main_status") or {}).get("status") == "RESCHEDULED"
+
+
+def management_url_from(response) -> str | None:
+    """The https link in DPD's answer to a parcel management request."""
+    url = response
+    if isinstance(response, dict):
+        url = response.get("link") or response.get("url") or response.get("managementUrl")
+    if isinstance(url, str) and url.startswith("https://"):
+        return url
+    return None
+
 
 def get_parcel_id(data: dict, courier: str) -> str | None:
     """Extract parcel ID from data based on courier."""

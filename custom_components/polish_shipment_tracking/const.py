@@ -19,6 +19,7 @@ DATA_CARRIER_NUMBERS = "_carrier_tracking_numbers"
 # refresh the Allegro order details they show.
 SIGNAL_ALLEGRO_UPDATED = f"{DOMAIN}_allegro_updated"
 SERVICE_TRACK_SHIPMENT = "track_shipment"
+SERVICE_GET_DPD_MANAGEMENT_URL = "get_dpd_management_url"
 ATTR_TRACKING_NUMBER = "tracking_number"
 
 CONF_COURIER = "courier"

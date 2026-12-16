@@ -242,7 +242,7 @@ class ManageShipmentButton(CoordinatorEntity[ShipmentCoordinator], ButtonEntity)
             return
 
         try:
-            manage_resp = await self.coordinator.api.get_manage_package_url(self._tracking_number)
+            manage_url = await self.coordinator.async_dpd_management_url(self._tracking_number)
         except Exception as err:
             _LOGGER.warning(
                 "DPD manage URL response for %s: %s",
@@ -250,34 +250,9 @@ class ManageShipmentButton(CoordinatorEntity[ShipmentCoordinator], ButtonEntity)
                 err,
             )
             return
-        finally:
-            # The request may have renewed the DPD token in-line: save it now
-            # rather than at the next poll.
-            self.coordinator._persist_rotated_auth_if_changed()
-
-        # The response holds the management link itself (a capability URL):
-        # log its shape only, never its content.
-        _LOGGER.debug(
-            "DPD manage URL response for %s received (%s)",
-            self._tracking_number,
-            sorted(manage_resp) if isinstance(manage_resp, dict) else type(manage_resp).__name__,
-        )
-        manage_url = None
-        if isinstance(manage_resp, dict):
-            manage_url = (
-                manage_resp.get("link")
-                or manage_resp.get("url")
-                or manage_resp.get("managementUrl")
-            )
-        elif isinstance(manage_resp, str):
-            manage_url = manage_resp
 
         if not manage_url:
-            _LOGGER.warning(
-                "DPD management URL missing in response for %s (%s)",
-                self._tracking_number,
-                sorted(manage_resp) if isinstance(manage_resp, dict) else type(manage_resp).__name__,
-            )
+            _LOGGER.warning("DPD management URL missing in response for %s", self._tracking_number)
             return
 
         self.coordinator.hass.bus.async_fire(

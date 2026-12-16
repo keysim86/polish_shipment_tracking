@@ -3,8 +3,16 @@ from __future__ import annotations
 import logging
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, CoreState, EVENT_HOMEASSISTANT_STARTED, ServiceCall, callback
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.core import (
+    HomeAssistant,
+    CoreState,
+    EVENT_HOMEASSISTANT_STARTED,
+    ServiceCall,
+    ServiceResponse,
+    SupportsResponse,
+    callback,
+)
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
@@ -20,6 +28,7 @@ from .const import (
     DOMAIN,
     INTEGRATION_VERSION,
     PLATFORMS,
+    SERVICE_GET_DPD_MANAGEMENT_URL,
     SERVICE_IGNORE_SHIPMENT,
     SERVICE_TRACK_SHIPMENT,
     SERVICE_UNIGNORE_SHIPMENT,
@@ -135,6 +144,29 @@ async def async_setup(hass: HomeAssistant, config: dict):
                 return
         raise ServiceValidationError(f"No InPost account can fetch shipment {tracking_number}")
 
+    async def async_get_dpd_management_url(call: ServiceCall) -> ServiceResponse:
+        """Return DPD's page where the delivery of one parcel is changed.
+
+        A capability link: it goes to the caller only, never on the event bus.
+        """
+        tracking_number = _tracking_number(call)
+        key = normalize_tracking_number(tracking_number)
+        for coordinator in _coordinators():
+            if coordinator.courier != "dpd":
+                continue
+            for parcel in coordinator.data or []:
+                number = get_parcel_id(parcel, "dpd")
+                if not number or normalize_tracking_number(number) != key:
+                    continue
+                try:
+                    url = await coordinator.async_dpd_management_url(number)
+                except Exception as err:
+                    raise HomeAssistantError(f"DPD did not return the parcel page: {err}") from err
+                if not url:
+                    raise HomeAssistantError("DPD did not return the parcel page")
+                return {"url": url}
+        raise ServiceValidationError(f"No DPD account has shipment {tracking_number}")
+
     service_schema = vol.Schema({vol.Required(ATTR_TRACKING_NUMBER): TRACKING_NUMBER_SCHEMA})
     hass.services.async_register(
         DOMAIN, SERVICE_TRACK_SHIPMENT, async_track_shipment, schema=service_schema
@@ -144,6 +176,13 @@ async def async_setup(hass: HomeAssistant, config: dict):
     )
     hass.services.async_register(
         DOMAIN, SERVICE_UNIGNORE_SHIPMENT, async_unignore_shipment, schema=service_schema
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_GET_DPD_MANAGEMENT_URL,
+        async_get_dpd_management_url,
+        schema=service_schema,
+        supports_response=SupportsResponse.ONLY,
     )
 
     async def async_register_frontend(_event=None) -> None:

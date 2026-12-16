@@ -128,6 +128,16 @@
           "description": "Numer przesyłki InPost."
         }
       }
+    },
+    "get_dpd_management_url": {
+      "name": "Strona paczki w DPD",
+      "description": "Zwraca link do strony DPD dla jednej paczki, na której zmienia się termin lub miejsce doręczenia.",
+      "fields": {
+        "tracking_number": {
+          "name": "Numer przesyłki",
+          "description": "Numer przesyłki DPD."
+        }
+      }
     }
   }
 }

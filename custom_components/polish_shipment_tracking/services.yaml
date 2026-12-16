@@ -21,3 +21,11 @@ track_shipment:
       example: "520100019331571009344789"
       selector:
         text:
+
+get_dpd_management_url:
+  fields:
+    tracking_number:
+      required: true
+      example: "1050799150127U"
+      selector:
+        text:
